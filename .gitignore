@@ -1,0 +1,90 @@
+# ============================================
+# AirPodsMonitor - Git Ignore 配置
+# ============================================
+
+# ============================================
+# 1. 敏感凭据与本地环境配置（禁止入库）
+# ============================================
+# Android 本地 SDK 路径与签名配置
+local.properties
+keystore.properties
+signing.properties
+*.jks
+*.keystore
+*.p12
+google-services.json
+
+# 通用密钥与环境变量
+*.pem
+*.key
+*.secret
+*.credential
+.env
+.env.*
+secrets*
+!secrets*.sample
+!secrets*.example
+
+# 备份文件
+*.bak
+*~
+
+# ============================================
+# 2. Gradle / Android 编译与运行缓存
+# ============================================
+.gradle/
+build/
+*/build/
+app/build/
+.cxx/
+.externalNativeBuild/
+captures/
+.navigation/
+*.class
+*.dex
+
+# ============================================
+# 3. 打包产物与大体积二进制文件
+# ============================================
+*.apk
+*.ap_
+*.aab
+*.aar
+*.iso
+*.img
+*.rar
+*.7z
+
+# ============================================
+# 4. IDE、编辑器与日志临时文件
+# ============================================
+# Android Studio / IntelliJ IDEA
+.idea/
+*.iml
+*.iws
+*.ipr
+
+# VS Code
+.vscode/
+*.code-workspace
+
+# Vim / Emacs / 临时文件
+*.swp
+*.swo
+.*.sw?
+\#*\#
+.\#*
+*.tmp
+*.temp
+.cache/
+
+# 日志
+*.log
+logs/
+
+# 操作系统元数据
+.DS_Store
+Thumbs.db
+desktop.ini
+$RECYCLE.BIN/
+.directory
