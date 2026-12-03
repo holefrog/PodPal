@@ -74,7 +74,7 @@ class MainActivity : Activity() {
         if (hasRequiredPermissions()) {
             startMonitorService()
         } else {
-            Toast.makeText(this, "请授予蓝牙、精确定位与通知权限后再启动监听", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "请授予蓝牙与精确定位权限后再启动监听", Toast.LENGTH_LONG).show()
             renderState()
         }
     }
@@ -126,7 +126,7 @@ class MainActivity : Activity() {
         }
 
         val hint = TextView(this).apply {
-            text = "提示：手机需同时开启蓝牙与系统定位总开关；开盖时近场（RSSI ≥ ${AirPodsParser.RSSI_POPUP_THRESHOLD} dBm）自动弹窗。"
+            text = "提示：手机需同时开启蓝牙与系统定位总开关；默认不占通知栏，开盖近场（RSSI ≥ ${AirPodsParser.RSSI_POPUP_THRESHOLD} dBm）仅弹悬浮窗。"
             textSize = 12f
             setPadding(0, dp(8), 0, 0)
         }
@@ -222,18 +222,12 @@ class MainActivity : Activity() {
         rawHexView.text = "原始报文（27 字节）：\n${battery?.rawHex ?: "--"}"
     }
 
-    private fun requiredPermissions(): List<String> {
-        val perms = mutableListOf(
-            Manifest.permission.BLUETOOTH_SCAN,
-            Manifest.permission.BLUETOOTH_CONNECT,
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            perms.add(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        return perms
-    }
+    private fun requiredPermissions(): List<String> = listOf(
+        Manifest.permission.BLUETOOTH_SCAN,
+        Manifest.permission.BLUETOOTH_CONNECT,
+        Manifest.permission.ACCESS_FINE_LOCATION,
+        Manifest.permission.ACCESS_COARSE_LOCATION
+    )
 
     private fun hasRequiredPermissions(): Boolean =
         requiredPermissions().all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
