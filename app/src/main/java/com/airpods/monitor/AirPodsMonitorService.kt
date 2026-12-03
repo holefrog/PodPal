@@ -21,7 +21,7 @@ import android.os.SystemClock
 import android.util.Log
 
 /**
- * 前台服务：持续被动扫描 AirPods BLE 广播，维护常驻电量通知并做开盖边沿弹窗触发。
+ * 前台服务：持续被动扫描 AirPods BLE 广播，维护三端统一状态并做开合盖边沿提醒。
  */
 class AirPodsMonitorService : Service() {
 
@@ -364,9 +364,10 @@ class AirPodsMonitorService : Service() {
 
         statusMessage = when {
             !parsed.isLidOpen -> {
-                if (wasLidOpen) {
-                    wasLidOpen = false
-                    cancelPendingAlert()
+                val shouldAlertClose = wasLidOpen && parsed.casePercent != null
+                wasLidOpen = false
+                cancelPendingAlert()
+                if (shouldAlertClose) {
                     sendLidAlert(parsed, isOpen = false)
                     "已收到广播（RSSI $rssi dBm · 已发合盖通知）"
                 } else {
@@ -434,26 +435,24 @@ class AirPodsMonitorService : Service() {
     }
 
     private fun updateRssiTrend(nowElapsed: Long, rssi: Int) {
-        synchronized(rssiHistory) {
-            while (rssiHistory.isNotEmpty() && nowElapsed - rssiHistory.first().first > 15_000L) {
-                rssiHistory.removeFirst()
-            }
-            if (rssiHistory.size >= 8) rssiHistory.removeFirst()
-            rssiHistory.addLast(nowElapsed to rssi)
+        while (rssiHistory.isNotEmpty() && nowElapsed - rssiHistory.first().first > 15_000L) {
+            rssiHistory.removeFirst()
+        }
+        if (rssiHistory.size >= 8) rssiHistory.removeFirst()
+        rssiHistory.addLast(nowElapsed to rssi)
 
-            if (rssiHistory.size < 3) {
-                rssiTrend = "→ 采样中"
-                return
-            }
-            val split = rssiHistory.size / 2
-            val olderAvg = rssiHistory.take(split).map { it.second }.average()
-            val newerAvg = rssiHistory.drop(split).map { it.second }.average()
-            val diff = newerAvg - olderAvg
-            rssiTrend = when {
-                diff >= 3.0 -> "↑ 正在靠近"
-                diff <= -3.0 -> "↓ 正在远离"
-                else -> "→ 距离稳定"
-            }
+        if (rssiHistory.size < 3) {
+            rssiTrend = "→ 采样中"
+            return
+        }
+        val split = rssiHistory.size / 2
+        val olderAvg = rssiHistory.take(split).map { it.second }.average()
+        val newerAvg = rssiHistory.drop(split).map { it.second }.average()
+        val diff = newerAvg - olderAvg
+        rssiTrend = when {
+            diff >= 3.0 -> "↑ 正在靠近"
+            diff <= -3.0 -> "↓ 正在远离"
+            else -> "→ 距离稳定"
         }
     }
 
