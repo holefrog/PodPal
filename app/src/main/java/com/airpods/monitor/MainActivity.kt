@@ -11,6 +11,8 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowInsets
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -33,6 +35,7 @@ class MainActivity : Activity() {
     private lateinit var statusView: TextView
     private lateinit var batteryView: TextView
     private lateinit var rawHexView: TextView
+    private lateinit var traceView: TextView
     private lateinit var toggleButton: Button
     private lateinit var overlayButton: Button
     private lateinit var swapSwitch: Switch
@@ -40,6 +43,7 @@ class MainActivity : Activity() {
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        requestWindowFeature(Window.FEATURE_NO_TITLE)
         super.onCreate(savedInstanceState)
         buildUi()
     }
@@ -104,7 +108,13 @@ class MainActivity : Activity() {
         rawHexView = TextView(this).apply {
             textSize = 12f
             typeface = Typeface.MONOSPACE
-            setPadding(0, dp(8), 0, gap)
+            setPadding(0, dp(8), 0, dp(8))
+        }
+
+        traceView = TextView(this).apply {
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setPadding(0, 0, 0, gap)
         }
 
         toggleButton = Button(this).apply {
@@ -140,13 +150,26 @@ class MainActivity : Activity() {
         root.addView(statusView)
         root.addView(batteryView)
         root.addView(rawHexView)
+        root.addView(traceView)
         root.addView(toggleButton, buttonParams(gap))
         root.addView(overlayButton, buttonParams(gap))
         root.addView(testPopupButton, buttonParams(gap))
         root.addView(swapSwitch)
         root.addView(hint)
 
-        setContentView(ScrollView(this).apply { addView(root) })
+        val scrollView = ScrollView(this).apply {
+            addView(root)
+            // Android 15+ 默认强制 Edge-to-Edge，需手动避开状态栏与导航栏安全区
+            setOnApplyWindowInsetsListener { _, insets ->
+                val bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                )
+                root.setPadding(pad + bars.left, pad + bars.top, pad + bars.right, pad + bars.bottom)
+                insets
+            }
+        }
+        setContentView(scrollView)
+        scrollView.requestApplyInsets()
     }
 
     private fun buttonParams(topMargin: Int): LinearLayout.LayoutParams =
@@ -234,6 +257,7 @@ class MainActivity : Activity() {
         }
 
         rawHexView.text = "原始报文（27 字节）：\n${battery?.rawHex ?: "--"}"
+        traceView.text = "字节变化记录（开/合盖抓包用）：\n${AirPodsMonitorService.recentByteTrace}"
     }
 
     private fun requiredPermissions(): List<String> {

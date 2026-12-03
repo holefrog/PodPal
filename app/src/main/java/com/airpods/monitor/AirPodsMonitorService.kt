@@ -55,7 +55,14 @@ class AirPodsMonitorService : Service() {
             private set
 
         @Volatile
+        var recentByteTrace: String = "--"
+            private set
+
+        @Volatile
         private var lastRawData: ByteArray? = null
+
+        private val traceEntries = ArrayDeque<String>()
+        private var lastTraceKey: String? = null
 
         private var stateListener: (() -> Unit)? = null
         private val mainHandler = Handler(Looper.getMainLooper())
@@ -272,6 +279,7 @@ class AirPodsMonitorService : Service() {
         latestRssi = result.rssi
         lastUpdatedAtMs = System.currentTimeMillis()
         statusMessage = "已收到广播（RSSI ${result.rssi} dBm）"
+        recordByteTrace(data)
 
         updateNotification(parsed.modelName, AirPodsParser.formatSummary(parsed))
 
@@ -284,6 +292,22 @@ class AirPodsMonitorService : Service() {
         }
 
         notifyUi()
+    }
+
+    private fun recordByteTrace(data: ByteArray) {
+        val b5 = data[5].toInt() and 0xFF
+        val b7 = data[7].toInt() and 0xFF
+        val b8 = data[8].toInt() and 0xFF
+        val key = "%02X-%02X-%02X".format(b5, b7, b8)
+        if (key == lastTraceKey) return
+
+        lastTraceKey = key
+        val entry = "[8]=%02X ([5]=%02X [7]=%02X)".format(b8, b5, b7)
+        synchronized(traceEntries) {
+            if (traceEntries.size >= 6) traceEntries.removeFirst()
+            traceEntries.addLast(entry)
+            recentByteTrace = traceEntries.joinToString("\n")
+        }
     }
 
     private fun updateNotification(title: String, content: String) {
