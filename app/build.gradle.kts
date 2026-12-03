@@ -17,7 +17,23 @@ android {
         versionName = if (buildNum != null) "1.0.$buildNum" else "1.0.local"
     }
 
+    signingConfigs {
+        getByName("debug") {
+            // 显式指向仓根目录固定 keystore，避免云端 CI 忽略 ~/.android/debug.keystore
+            val fixedKeystore = rootProject.file("debug.keystore")
+            if (fixedKeystore.exists()) {
+                storeFile = fixedKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
         }
