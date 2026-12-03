@@ -18,7 +18,6 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
-import android.provider.Settings
 import android.util.Log
 
 /**
@@ -28,8 +27,10 @@ class AirPodsMonitorService : Service() {
 
     companion object {
         private const val TAG = "AirPodsMonitorService"
-        private const val CHANNEL_ID = "airpods_battery_monitor_v3"
-        private const val NOTIFICATION_ID = 1001
+        private const val MONITOR_CHANNEL_ID = "airpods_battery_monitor_v3"
+        private const val ALERT_CHANNEL_ID = "airpods_lid_alert_v1"
+        private const val MONITOR_NOTIFICATION_ID = 1001
+        private const val ALERT_NOTIFICATION_ID = 1002
         private const val PREFS_NAME = "airpods_monitor_prefs"
         private const val KEY_SWAP_LEFT_RIGHT = "swap_left_right"
         // 超过 15 秒未收到广播说明盒子已合盖或休眠，重置开盖边沿状态以备下次开盖弹出
@@ -97,8 +98,8 @@ class AirPodsMonitorService : Service() {
             if (isRunning) {
                 val nm = context.getSystemService(NotificationManager::class.java)
                 nm?.notify(
-                    NOTIFICATION_ID,
-                    buildNotificationStatic(
+                    MONITOR_NOTIFICATION_ID,
+                    buildMonitorNotification(
                         context = context,
                         title = reparsed.modelName,
                         content = AirPodsParser.formatSummary(reparsed)
@@ -113,7 +114,7 @@ class AirPodsMonitorService : Service() {
             mainHandler.post { stateListener?.invoke() }
         }
 
-        private fun buildNotificationStatic(
+        private fun buildMonitorNotification(
             context: Context,
             title: String,
             content: String
@@ -125,12 +126,35 @@ class AirPodsMonitorService : Service() {
                 openIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            return Notification.Builder(context, CHANNEL_ID)
+            return Notification.Builder(context, MONITOR_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_earbuds)
                 .setContentTitle(title)
                 .setContentText(content)
+                .setGroup("airpods_monitor")
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
+                .setContentIntent(pendingIntent)
+                .build()
+        }
+
+        private fun buildLidAlertNotification(
+            context: Context,
+            battery: AirPodsParser.AirPodsBattery
+        ): Notification {
+            val openIntent = Intent(context, MainActivity::class.java)
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                1,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            return Notification.Builder(context, ALERT_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_earbuds)
+                .setContentTitle("${battery.modelName} 已开盖")
+                .setContentText(AirPodsParser.formatSummary(battery))
+                .setGroup("airpods_lid_alert")
+                .setCategory(Notification.CATEGORY_STATUS)
+                .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
                 .build()
         }
@@ -178,8 +202,8 @@ class AirPodsMonitorService : Service() {
 
         try {
             startForeground(
-                NOTIFICATION_ID,
-                buildNotificationStatic(this, initialTitle, initialText),
+                MONITOR_NOTIFICATION_ID,
+                buildMonitorNotification(this, initialTitle, initialText),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
             )
         } catch (e: SecurityException) {
@@ -210,15 +234,25 @@ class AirPodsMonitorService : Service() {
 
     private fun ensureChannel() {
         val nm = getSystemService(NotificationManager::class.java) ?: return
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            "AirPods 电量监听",
+        // 保活通道保持低打扰静默；开盖提醒单独走高优先级默认铃声通道，收到即弹横幅并响铃
+        val monitorChannel = NotificationChannel(
+            MONITOR_CHANNEL_ID,
+            "后台监听保活",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "后台被动监听 AirPods 开盖广播"
+            description = "用于保持后台 BLE 扫描与最新电量常驻"
             setShowBadge(false)
         }
-        nm.createNotificationChannel(channel)
+        val alertChannel = NotificationChannel(
+            ALERT_CHANNEL_ID,
+            "开盖电量提醒",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "开盖时弹出顶部横幅并播放系统提示音"
+            setShowBadge(false)
+        }
+        nm.createNotificationChannel(monitorChannel)
+        nm.createNotificationChannel(alertChannel)
     }
 
     private fun applyScanMode(highRate: Boolean) {
@@ -317,23 +351,19 @@ class AirPodsMonitorService : Service() {
                 wasLidOpen = false
                 "已收到广播（RSSI ${result.rssi} dBm · 合盖/耳外）"
             }
-            !Settings.canDrawOverlays(this) -> {
-                "已收到广播（RSSI ${result.rssi} dBm · 未授悬浮窗权限）"
-            }
             result.rssi < AirPodsParser.RSSI_POPUP_THRESHOLD -> {
-                "已收到广播（RSSI ${result.rssi} dBm < ${AirPodsParser.RSSI_POPUP_THRESHOLD}，未弹窗）"
+                "已收到广播（RSSI ${result.rssi} dBm < ${AirPodsParser.RSSI_POPUP_THRESHOLD}，未弹提醒）"
             }
             wasLidOpen -> {
-                "已收到广播（RSSI ${result.rssi} dBm · 本次开盖已弹过）"
+                "已收到广播（RSSI ${result.rssi} dBm · 本次开盖已提醒）"
             }
             else -> {
-                // 仅在开盖边沿且近场阈值内触发弹窗，避免亮屏期间连续重弹
+                // 仅在开盖边沿且近场阈值内发一条高优先级通知，先清旧提醒保证每次重新响铃弹出
                 wasLidOpen = true
-                BatteryPopup.show(this, parsed) { err ->
-                    statusMessage = "已收到广播（RSSI ${result.rssi} dBm · $err）"
-                    notifyUi()
-                }
-                "已收到广播（RSSI ${result.rssi} dBm · 已触发弹窗）"
+                val nm = getSystemService(NotificationManager::class.java)
+                nm?.cancel(ALERT_NOTIFICATION_ID)
+                nm?.notify(ALERT_NOTIFICATION_ID, buildLidAlertNotification(this, parsed))
+                "已收到广播（RSSI ${result.rssi} dBm · 已发开盖通知）"
             }
         }
 
@@ -367,6 +397,6 @@ class AirPodsMonitorService : Service() {
 
     private fun updateNotification(title: String, content: String) {
         val nm = getSystemService(NotificationManager::class.java) ?: return
-        nm.notify(NOTIFICATION_ID, buildNotificationStatic(this, title, content))
+        nm.notify(MONITOR_NOTIFICATION_ID, buildMonitorNotification(this, title, content))
     }
 }

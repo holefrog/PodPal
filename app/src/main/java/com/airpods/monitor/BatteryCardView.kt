@@ -2,100 +2,25 @@ package com.airpods.monitor
 
 import android.content.Context
 import android.graphics.Color
-import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.os.Handler
-import android.os.Looper
-import android.provider.Settings
-import android.util.Log
 import android.view.Gravity
 import android.view.View
-import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * 底部悬浮电量弹窗（基于 TYPE_APPLICATION_OVERLAY，5 秒后自动收起，点击立即关闭），
- * 并提供与主界面共用的双耳 + 充电盒（开/关）矢量图标电量卡片。
+ * 主界面双耳 + 充电盒（开/关）矢量图标电量卡片。
  */
-object BatteryPopup {
+object BatteryCardView {
 
-    private const val TAG = "BatteryPopup"
-    private const val AUTO_DISMISS_MS = 5_000L
-
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var currentView: View? = null
-    private var currentWindowManager: WindowManager? = null
-    private val dismissRunnable = Runnable { dismissOnMain() }
-
-    fun show(
-        context: Context,
-        battery: AirPodsParser.AirPodsBattery,
-        onError: ((String) -> Unit)? = null
-    ) {
-        if (!Settings.canDrawOverlays(context)) {
-            onError?.invoke("无悬浮窗权限")
-            return
-        }
-
-        val appContext = context.applicationContext
-        mainHandler.post {
-            dismissOnMain()
-
-            val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-            if (wm == null) {
-                onError?.invoke("无法获取 WindowManager")
-                return@post
-            }
-
-            val outer = LinearLayout(appContext).apply {
-                orientation = LinearLayout.VERTICAL
-                val side = dp(appContext, 16)
-                setPadding(side, 0, side, 0)
-                addView(
-                    createCardView(
-                        context = appContext,
-                        battery = battery,
-                        showDismissHint = true,
-                        onCardClick = { dismissOnMain() }
-                    )
-                )
-            }
-
-            val params = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                y = dp(appContext, 24)
-            }
-
-            try {
-                wm.addView(outer, params)
-                currentView = outer
-                currentWindowManager = wm
-                mainHandler.postDelayed(dismissRunnable, AUTO_DISMISS_MS)
-            } catch (e: Exception) {
-                val msg = e.message ?: e.javaClass.simpleName
-                Log.e(TAG, "显示悬浮窗失败: $msg", e)
-                onError?.invoke("弹窗异常: $msg")
-            }
-        }
-    }
-
-    fun createCardView(
+    fun create(
         context: Context,
         battery: AirPodsParser.AirPodsBattery?,
-        showDismissHint: Boolean,
-        activeFinderChannel: FinderTonePlayer.Channel? = null,
-        onLeftClick: (() -> Unit)? = null,
-        onRightClick: (() -> Unit)? = null,
-        onCardClick: (() -> Unit)? = null
+        activeFinderChannel: FinderTonePlayer.Channel?,
+        onLeftClick: () -> Unit,
+        onRightClick: () -> Unit
     ): View {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -104,9 +29,6 @@ object BatteryPopup {
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#EB202124"))
                 cornerRadius = dp(context, 20).toFloat()
-            }
-            if (onCardClick != null) {
-                setOnClickListener { onCardClick() }
             }
         }
 
@@ -167,36 +89,14 @@ object BatteryPopup {
 
         card.addView(title)
         card.addView(row)
-
-        val footerText = when {
-            showDismissHint -> "点击关闭 · 5 秒自动收起"
-            onLeftClick != null || onRightClick != null -> "点击左 / 右耳图标播放 10 秒寻物音（放回盒内或再点停止）"
-            else -> null
-        }
-        if (footerText != null) {
-            card.addView(TextView(context).apply {
-                text = footerText
-                textSize = 11f
-                setTextColor(Color.parseColor("#9AA0A6"))
-                gravity = Gravity.CENTER
-            })
-        }
+        card.addView(TextView(context).apply {
+            text = "点击左 / 右耳图标播放 10 秒寻物音（放回盒内或再点停止）"
+            textSize = 11f
+            setTextColor(Color.parseColor("#9AA0A6"))
+            gravity = Gravity.CENTER
+        })
 
         return card
-    }
-
-    private fun dismissOnMain() {
-        mainHandler.removeCallbacks(dismissRunnable)
-        val view = currentView ?: return
-        val wm = currentWindowManager
-        currentView = null
-        currentWindowManager = null
-
-        try {
-            wm?.removeViewImmediate(view)
-        } catch (e: Exception) {
-            Log.w(TAG, "移除悬浮窗异常: ${e.message}")
-        }
     }
 
     private fun buildColumn(
