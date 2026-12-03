@@ -170,7 +170,7 @@ object BatteryPopup {
 
         val footerText = when {
             showDismissHint -> "点击关闭 · 5 秒自动收起"
-            onLeftClick != null || onRightClick != null -> "点击左 / 右耳图标播放 10 秒寻物音（轻点两下耳机或再点图标静音）"
+            onLeftClick != null || onRightClick != null -> "点击左 / 右耳图标播放 10 秒寻物音（放回盒内或再点停止）"
             else -> null
         }
         if (footerText != null) {

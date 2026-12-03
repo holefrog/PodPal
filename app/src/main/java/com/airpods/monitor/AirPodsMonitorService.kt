@@ -29,10 +29,6 @@ class AirPodsMonitorService : Service() {
     companion object {
         private const val TAG = "AirPodsMonitorService"
         private const val CHANNEL_ID = "airpods_battery_monitor_v3"
-        private val LEGACY_CHANNEL_IDS = listOf(
-            "airpods_battery_monitor",
-            "airpods_battery_monitor_v2"
-        )
         private const val NOTIFICATION_ID = 1001
         private const val PREFS_NAME = "airpods_monitor_prefs"
         private const val KEY_SWAP_LEFT_RIGHT = "swap_left_right"
@@ -109,6 +105,7 @@ class AirPodsMonitorService : Service() {
                     )
                 )
             }
+            PodTileService.requestRefresh(context)
             notifyUi()
         }
 
@@ -161,6 +158,7 @@ class AirPodsMonitorService : Service() {
             statusMessage = "BLE 扫描失败（错误码 $errorCode）"
             Log.e(TAG, statusMessage)
             updateNotification("AirPods 监听异常", statusMessage)
+            PodTileService.requestRefresh(this@AirPodsMonitorService)
             notifyUi()
         }
     }
@@ -195,6 +193,7 @@ class AirPodsMonitorService : Service() {
 
         isRunning = true
         startBleScan()
+        PodTileService.requestRefresh(this)
         notifyUi()
         return START_STICKY
     }
@@ -204,24 +203,19 @@ class AirPodsMonitorService : Service() {
         stopBleScan()
         isRunning = false
         statusMessage = "已停止"
+        PodTileService.requestRefresh(this)
         notifyUi()
         super.onDestroy()
     }
 
     private fun ensureChannel() {
         val nm = getSystemService(NotificationManager::class.java) ?: return
-        for (oldId in LEGACY_CHANNEL_IDS) {
-            nm.deleteNotificationChannel(oldId)
-        }
-        // 使用 IMPORTANCE_HIGH + 无声无震动，避免被系统归入 Silent 静默区，同时保持常驻不打扰
         val channel = NotificationChannel(
             CHANNEL_ID,
             "AirPods 电量监听",
-            NotificationManager.IMPORTANCE_HIGH
+            NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "后台被动监听 AirPods 开盖广播并常驻显示最近一次电量"
-            setSound(null, null)
-            enableVibration(false)
+            description = "后台被动监听 AirPods 开盖广播"
             setShowBadge(false)
         }
         nm.createNotificationChannel(channel)
@@ -343,6 +337,7 @@ class AirPodsMonitorService : Service() {
             }
         }
 
+        PodTileService.requestRefresh(this)
         notifyUi()
     }
 

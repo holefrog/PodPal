@@ -7,14 +7,10 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
-import android.media.session.MediaSession
-import android.media.session.PlaybackState
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
-import android.view.KeyEvent
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -50,7 +46,6 @@ object FinderTonePlayer {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var playThread: Thread? = null
     private var savedVolume: Int? = null
-    private var mediaSession: MediaSession? = null
     private var deviceCallback: AudioDeviceCallback? = null
     private var stateListener: (() -> Unit)? = null
 
@@ -95,7 +90,6 @@ object FinderTonePlayer {
         am.setStreamVolume(AudioManager.STREAM_MUSIC, maxVol, 0)
 
         registerBluetoothDisconnectGuard(am, appContext)
-        registerMediaSession(appContext)
 
         activeChannel = channel
         isPlaying = true
@@ -147,12 +141,6 @@ object FinderTonePlayer {
         playThread = null
         thread?.interrupt()
 
-        mediaSession?.let {
-            it.isActive = false
-            it.release()
-        }
-        mediaSession = null
-
         val am = appContext.getSystemService(AudioManager::class.java)
         deviceCallback?.let { cb ->
             am?.unregisterAudioDeviceCallback(cb)
@@ -184,43 +172,6 @@ object FinderTonePlayer {
         }
         deviceCallback = cb
         am.registerAudioDeviceCallback(cb, mainHandler)
-    }
-
-    private fun registerMediaSession(appContext: Context) {
-        val session = MediaSession(appContext, TAG).apply {
-            setCallback(object : MediaSession.Callback() {
-                override fun onPause() = stopInternal(appContext, restoreVol = true)
-                override fun onStop() = stopInternal(appContext, restoreVol = true)
-                override fun onMediaButtonEvent(mediaButtonIntent: android.content.Intent): Boolean {
-                    val keyEvent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        mediaButtonIntent.getParcelableExtra(
-                            android.content.Intent.EXTRA_KEY_EVENT,
-                            KeyEvent::class.java
-                        )
-                    } else {
-                        @Suppress("DEPRECATION")
-                        mediaButtonIntent.getParcelableExtra(android.content.Intent.EXTRA_KEY_EVENT)
-                    }
-                    if (keyEvent?.action == KeyEvent.ACTION_DOWN) {
-                        stopInternal(appContext, restoreVol = true)
-                        return true
-                    }
-                    return super.onMediaButtonEvent(mediaButtonIntent)
-                }
-            }, mainHandler)
-            setPlaybackState(
-                PlaybackState.Builder()
-                    .setActions(
-                        PlaybackState.ACTION_PAUSE or
-                            PlaybackState.ACTION_PLAY_PAUSE or
-                            PlaybackState.ACTION_STOP
-                    )
-                    .setState(PlaybackState.STATE_PLAYING, 0L, 1f)
-                    .build()
-            )
-            isActive = true
-        }
-        mediaSession = session
     }
 
     private fun createStereoTrack(): AudioTrack {
