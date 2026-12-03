@@ -25,6 +25,17 @@ jobs:
           gradle-version: "8.10.2"
           cache-provider: basic
 
+      - name: Restore fixed debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            mkdir -p ~/.android
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
+          else
+            echo "::warning::未配置 DEBUG_KEYSTORE_BASE64，本次将回退为随机调试签名。"
+          fi
+
       - name: Build Debug APK
         run: gradle assembleDebug
 
