@@ -1,8 +1,7 @@
 package com.airpods.monitor
 
 /**
- * AirPods BLE 厂商广播帧（Apple 0x004C）纯 Kotlin 解析器。
- * 不依赖 Android 框架，便于直接在 JVM 上做单元测试。
+ * AirPods BLE 厂商广播帧（Apple 0x004C）纯 Kotlin 解析器，与 Android 系统界面/服务解耦。
  */
 object AirPodsParser {
 

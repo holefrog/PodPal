@@ -31,31 +31,28 @@ AirPodsMonitor/
 ├── build.gradle.kts                                 # 顶层 Gradle 插件版本定义
 ├── settings.gradle.kts                              # Gradle 仓库与模块配置
 ├── gradle.properties                                # JVM 与 AndroidX 构建参数
-├── .github/workflows/android-debug.yml              # 推送 main 分支自动执行单测与 Debug APK 构建
+├── .github/workflows/android-debug.yml              # 推送 main 分支自动构建 Debug APK
 ├── docs/                                            # 深度技术、部署与排错文档
 │   ├── 技术架构.md                                   # BLE 协议字节解析、模块职责与 v2 规划
 │   ├── 部署指南.md                                   # GitHub Actions 云端编包与手机首次权限配置
 │   └── 故障排查.md                                   # 收不到广播、不弹悬浮窗与左右反置排查
 └── app/
     ├── build.gradle.kts                             # 应用模块配置（minSdk 31 / compileSdk 35）
-    └── src/
-        ├── main/
-        │   ├── AndroidManifest.xml                  # 蓝牙/定位/通知/悬浮窗权限与前台服务声明
-        │   ├── res/                                 # 应用名与矢量图标资源
-        │   └── java/com/airpods/monitor/
-        │       ├── AirPodsParser.kt                 # BLE 厂商帧解析、型号表与 RSSI 阈值
-        │       ├── AirPodsMonitorService.kt         # 前台服务：BLE 扫描、常驻通知与开盖边沿触发
-        │       ├── BatteryPopup.kt                  # 底部悬浮窗（TYPE_APPLICATION_OVERLAY，5 秒自动关）
-        │       └── MainActivity.kt                  # 主界面：权限引导、启停控制、测试弹窗与左右互换
-        └── test/java/com/airpods/monitor/
-            └── AirPodsParserTest.kt                 # Gen2 真实格式广播帧单元测试
+    └── src/main/
+        ├── AndroidManifest.xml                      # 蓝牙/定位/通知/悬浮窗权限与前台服务声明
+        ├── res/                                     # 应用名与矢量图标资源
+        └── java/com/airpods/monitor/
+            ├── AirPodsParser.kt                     # BLE 厂商帧解析、型号表与 RSSI 阈值
+            ├── AirPodsMonitorService.kt             # 前台服务：BLE 扫描、常驻通知与开盖边沿触发
+            ├── BatteryPopup.kt                      # 底部悬浮窗（TYPE_APPLICATION_OVERLAY，5 秒自动关）
+            └── MainActivity.kt                      # 主界面：权限引导、启停控制、测试弹窗与左右互换
 ```
 
 ---
 
 ## 快速开始
 
-- **本地无 Android SDK / Java 环境**：将代码推送至 **GitHub 私有仓库** 的 `main` 分支，由 GitHub Actions 自动运行 `testDebugUnitTest` 与 `assembleDebug` 并下载 `app-debug.apk` 安装。
+- **本地无 Android SDK / Java 环境**：将代码推送至 **GitHub 私有仓库** 的 `main` 分支，由 GitHub Actions 自动运行 `assembleDebug` 并下载 `app-debug.apk` 安装。
 - **本地已安装 Android Studio**：`File → Open` 打开 `<项目根目录>`，直接点击 `Run`。
 
 详细构建步骤与手机端首次权限授权流程，请参阅 [部署指南](docs/部署指南.md)。
