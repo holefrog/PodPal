@@ -55,7 +55,7 @@ class MainActivity : Activity() {
     private val uiHandler = Handler(Looper.getMainLooper())
     private val tickRunnable = object : Runnable {
         override fun run() {
-            renderDynamic()
+            renderState()
             uiHandler.postDelayed(this, TICK_INTERVAL_MS)
         }
     }
@@ -285,12 +285,13 @@ class MainActivity : Activity() {
     private fun renderState() {
         val running = AirPodsMonitorService.isRunning
         val battery = AirPodsMonitorService.latestBattery
+        val lidOpenNow = AirPodsMonitorService.isFreshLidOpen()
         val activeChannel = FinderTonePlayer.activeChannel
 
         toggleButton.text = if (running) "停止监听" else "开始监听"
 
-        // 仅在卡片内容或响铃状态变化时重建视图，防止 1 秒刷新把用户点击吃掉
-        val cardKey = "${battery?.rawHex}|${battery?.leftPercent}|${battery?.rightPercent}|${battery?.isLidOpen}|$activeChannel"
+        // 仅在卡片内容、开合超时或响铃状态变化时重建视图，防止 1 秒刷新把用户点击吃掉
+        val cardKey = "${battery?.rawHex}|${battery?.leftPercent}|${battery?.rightPercent}|$lidOpenNow|$activeChannel"
         if (cardKey != lastCardKey) {
             lastCardKey = cardKey
             cardContainer.removeAllViews()
@@ -298,6 +299,7 @@ class MainActivity : Activity() {
                 BatteryCardView.create(
                     context = this,
                     battery = battery,
+                    isLidOpenNow = lidOpenNow,
                     activeFinderChannel = activeChannel,
                     onLeftClick = { onEarbudClick(FinderTonePlayer.Channel.LEFT) },
                     onRightClick = { onEarbudClick(FinderTonePlayer.Channel.RIGHT) }

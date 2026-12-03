@@ -57,12 +57,13 @@ class PodTileService : TileService() {
         } else {
             getString(R.string.app_name)
         }
+        val lidOpenNow = AirPodsMonitorService.isFreshLidOpen()
         tile.subtitle = when {
             !running && battery == null -> "未启动"
             !running && battery != null -> "已停 · 最近"
             running && battery == null -> "等待广播"
-            battery != null && battery.isLidOpen -> "开盖 · ${battery.modelName}"
-            battery != null -> "合盖 · ${battery.modelName}"
+            battery != null && lidOpenNow -> "开盖 · ${battery.modelName}"
+            battery != null -> "合盖/休眠 · ${battery.modelName}"
             else -> ""
         }
         tile.updateTile()

@@ -18,6 +18,7 @@ object BatteryCardView {
     fun create(
         context: Context,
         battery: AirPodsParser.AirPodsBattery?,
+        isLidOpenNow: Boolean,
         activeFinderChannel: FinderTonePlayer.Channel?,
         onLeftClick: () -> Unit,
         onRightClick: () -> Unit
@@ -46,11 +47,11 @@ object BatteryCardView {
             setPadding(0, dp(context, 12), 0, dp(context, 8))
         }
 
-        val caseIcon = if (battery?.isLidOpen == true) R.drawable.ic_case_open else R.drawable.ic_case_closed
-        val caseLabel = when (battery?.isLidOpen) {
-            true -> "充电盒（开）"
-            false -> "充电盒（合）"
-            null -> "充电盒"
+        val caseIcon = if (isLidOpenNow) R.drawable.ic_case_open else R.drawable.ic_case_closed
+        val caseLabel = when {
+            battery == null -> "充电盒"
+            isLidOpenNow -> "充电盒（开）"
+            else -> "充电盒（合）"
         }
 
         val leftLabel = if (activeFinderChannel == FinderTonePlayer.Channel.LEFT) "左耳 · 响铃中" else "左耳"

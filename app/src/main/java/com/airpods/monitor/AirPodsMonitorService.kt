@@ -33,8 +33,9 @@ class AirPodsMonitorService : Service() {
         private const val ALERT_NOTIFICATION_ID = 1002
         private const val PREFS_NAME = "airpods_monitor_prefs"
         private const val KEY_SWAP_LEFT_RIGHT = "swap_left_right"
-        // 超过 15 秒未收到广播说明盒子已合盖或休眠，重置开盖边沿状态以备下次开盖弹出
-        private const val LID_RESET_TIMEOUT_MS = 15_000L
+        // 超过 15 秒未收到广播说明盒子已合盖或休眠，重置开盖边沿并收敛盒盖显示状态
+        const val STALE_TIMEOUT_MS = 15_000L
+        private const val DUAL_EAR_WAIT_MS = 800L
 
         @Volatile
         var isRunning: Boolean = false
@@ -72,6 +73,12 @@ class AirPodsMonitorService : Service() {
         private val rssiHistory = ArrayDeque<Pair<Long, Int>>()
         private var stateListener: (() -> Unit)? = null
         private val mainHandler = Handler(Looper.getMainLooper())
+
+        fun isFreshLidOpen(): Boolean {
+            val battery = latestBattery ?: return false
+            val updatedAt = lastUpdatedAtMs ?: return false
+            return battery.isLidOpen && (System.currentTimeMillis() - updatedAt <= STALE_TIMEOUT_MS)
+        }
 
         fun setStateListener(listener: (() -> Unit)?) {
             stateListener = listener
@@ -165,6 +172,8 @@ class AirPodsMonitorService : Service() {
     private var scanningHighRate = false
     private var wasLidOpen = false
     private var lastPacketElapsedMs = 0L
+    private var pendingAlertBattery: AirPodsParser.AirPodsBattery? = null
+    private val pendingAlertRunnable = Runnable { flushPendingAlert() }
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
@@ -224,6 +233,7 @@ class AirPodsMonitorService : Service() {
 
     override fun onDestroy() {
         activeInstance = null
+        cancelPendingAlert()
         stopBleScan()
         isRunning = false
         statusMessage = "已停止"
@@ -327,48 +337,96 @@ class AirPodsMonitorService : Service() {
     private fun handleScanResult(result: ScanResult) {
         val data = result.scanRecord
             ?.getManufacturerSpecificData(AirPodsParser.APPLE_MANUFACTURER_ID)
+            ?.copyOf()
             ?: return
+        val rssi = result.rssi
+        // 统一切回主线程处理状态机，避免扫描回调线程与 0.8s 延时回调竞态
+        mainHandler.post { processScanResult(data, rssi) }
+    }
 
+    private fun processScanResult(data: ByteArray, rssi: Int) {
         val swap = isSwapEnabled(this)
         val parsed = AirPodsParser.parse(data, swapLeftRight = swap) ?: return
 
         val nowElapsed = SystemClock.elapsedRealtime()
-        if (lastPacketElapsedMs > 0L && nowElapsed - lastPacketElapsedMs > LID_RESET_TIMEOUT_MS) {
+        if (lastPacketElapsedMs > 0L && nowElapsed - lastPacketElapsedMs > STALE_TIMEOUT_MS) {
             wasLidOpen = false
+            cancelPendingAlert()
         }
         lastPacketElapsedMs = nowElapsed
 
-        lastRawData = data.copyOf()
+        lastRawData = data
         latestBattery = parsed
-        latestRssi = result.rssi
+        latestRssi = rssi
         lastUpdatedAtMs = System.currentTimeMillis()
-        updateRssiTrend(nowElapsed, result.rssi)
+        updateRssiTrend(nowElapsed, rssi)
 
         updateNotification(parsed.modelName, AirPodsParser.formatSummary(parsed))
 
         statusMessage = when {
             !parsed.isLidOpen -> {
                 wasLidOpen = false
-                "已收到广播（RSSI ${result.rssi} dBm · 合盖/耳外）"
+                cancelPendingAlert()
+                "已收到广播（RSSI $rssi dBm · 合盖/耳外）"
             }
-            result.rssi < AirPodsParser.RSSI_POPUP_THRESHOLD -> {
-                "已收到广播（RSSI ${result.rssi} dBm < ${AirPodsParser.RSSI_POPUP_THRESHOLD}，未弹提醒）"
+            rssi < AirPodsParser.RSSI_POPUP_THRESHOLD -> {
+                "已收到广播（RSSI $rssi dBm < ${AirPodsParser.RSSI_POPUP_THRESHOLD}，未弹提醒）"
             }
-            wasLidOpen -> {
-                "已收到广播（RSSI ${result.rssi} dBm · 本次开盖已提醒）"
+            !wasLidOpen -> {
+                wasLidOpen = true
+                if (parsed.leftPercent != null && parsed.rightPercent != null) {
+                    sendLidAlert(parsed)
+                    "已收到广播（RSSI $rssi dBm · 已发开盖通知）"
+                } else {
+                    // 首包只带单耳时最多等 0.8 秒，尽量等另一只耳机唤醒后再发通知
+                    schedulePendingAlert(parsed)
+                    "已收到广播（RSSI $rssi dBm · 等待双耳数据）"
+                }
+            }
+            pendingAlertBattery != null -> {
+                pendingAlertBattery = parsed
+                if (parsed.leftPercent != null && parsed.rightPercent != null) {
+                    cancelPendingAlert()
+                    sendLidAlert(parsed)
+                    "已收到广播（RSSI $rssi dBm · 已发开盖通知）"
+                } else {
+                    "已收到广播（RSSI $rssi dBm · 等待双耳数据）"
+                }
             }
             else -> {
-                // 仅在开盖边沿且近场阈值内发一条高优先级通知，先清旧提醒保证每次重新响铃弹出
-                wasLidOpen = true
-                val nm = getSystemService(NotificationManager::class.java)
-                nm?.cancel(ALERT_NOTIFICATION_ID)
-                nm?.notify(ALERT_NOTIFICATION_ID, buildLidAlertNotification(this, parsed))
-                "已收到广播（RSSI ${result.rssi} dBm · 已发开盖通知）"
+                "已收到广播（RSSI $rssi dBm · 本次开盖已提醒）"
             }
         }
 
         PodTileService.requestRefresh(this)
         notifyUi()
+    }
+
+    private fun schedulePendingAlert(battery: AirPodsParser.AirPodsBattery) {
+        mainHandler.removeCallbacks(pendingAlertRunnable)
+        pendingAlertBattery = battery
+        mainHandler.postDelayed(pendingAlertRunnable, DUAL_EAR_WAIT_MS)
+    }
+
+    private fun cancelPendingAlert() {
+        mainHandler.removeCallbacks(pendingAlertRunnable)
+        pendingAlertBattery = null
+    }
+
+    private fun flushPendingAlert() {
+        val battery = pendingAlertBattery ?: return
+        pendingAlertBattery = null
+        sendLidAlert(battery)
+        statusMessage = "已收到广播（已发开盖通知）"
+        PodTileService.requestRefresh(this)
+        notifyUi()
+    }
+
+    private fun sendLidAlert(battery: AirPodsParser.AirPodsBattery) {
+        val nm = getSystemService(NotificationManager::class.java) ?: return
+        // 先清同 ID 旧提醒再发出，保证每次开盖都能重新响铃弹横幅
+        nm.cancel(ALERT_NOTIFICATION_ID)
+        nm.notify(ALERT_NOTIFICATION_ID, buildLidAlertNotification(this, battery))
     }
 
     private fun updateRssiTrend(nowElapsed: Long, rssi: Int) {
