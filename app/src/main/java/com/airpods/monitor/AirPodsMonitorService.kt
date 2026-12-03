@@ -60,13 +60,29 @@ class AirPodsMonitorService : Service() {
             private set
 
         @Volatile
+        var rssiTrend: String = "--"
+            private set
+
+        @Volatile
         private var lastRawData: ByteArray? = null
 
+        @Volatile
+        private var activeInstance: AirPodsMonitorService? = null
+
+        @Volatile
+        private var highRateRequested: Boolean = false
+
+        private val rssiHistory = ArrayDeque<Pair<Long, Int>>()
         private var stateListener: (() -> Unit)? = null
         private val mainHandler = Handler(Looper.getMainLooper())
 
         fun setStateListener(listener: (() -> Unit)?) {
             stateListener = listener
+        }
+
+        fun setForegroundRadarBoost(enabled: Boolean) {
+            highRateRequested = enabled
+            mainHandler.post { activeInstance?.applyScanMode(enabled) }
         }
 
         fun isSwapEnabled(context: Context): Boolean =
@@ -125,6 +141,7 @@ class AirPodsMonitorService : Service() {
 
     private var scanner: BluetoothLeScanner? = null
     private var scanning = false
+    private var scanningHighRate = false
     private var wasLidOpen = false
     private var lastPacketElapsedMs = 0L
 
@@ -152,6 +169,7 @@ class AirPodsMonitorService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        activeInstance = this
         ensureChannel()
     }
 
@@ -182,6 +200,7 @@ class AirPodsMonitorService : Service() {
     }
 
     override fun onDestroy() {
+        activeInstance = null
         stopBleScan()
         isRunning = false
         statusMessage = "已停止"
@@ -206,6 +225,12 @@ class AirPodsMonitorService : Service() {
             setShowBadge(false)
         }
         nm.createNotificationChannel(channel)
+    }
+
+    private fun applyScanMode(highRate: Boolean) {
+        if (!isRunning || scanningHighRate == highRate) return
+        stopBleScan()
+        startBleScan()
     }
 
     private fun startBleScan() {
@@ -234,14 +259,21 @@ class AirPodsMonitorService : Service() {
             )
             .build()
 
+        val highRate = highRateRequested
+        val scanMode = if (highRate) {
+            ScanSettings.SCAN_MODE_LOW_LATENCY
+        } else {
+            ScanSettings.SCAN_MODE_BALANCED
+        }
         val settings = ScanSettings.Builder()
-            .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
+            .setScanMode(scanMode)
             .build()
 
         try {
             leScanner.startScan(listOf(filter), settings, scanCallback)
             scanner = leScanner
             scanning = true
+            scanningHighRate = highRate
             statusMessage = "监听中（等待开盖广播）"
         } catch (e: SecurityException) {
             statusMessage = "BLE 扫描缺少权限（${e.message}）"
@@ -282,6 +314,7 @@ class AirPodsMonitorService : Service() {
         latestBattery = parsed
         latestRssi = result.rssi
         lastUpdatedAtMs = System.currentTimeMillis()
+        updateRssiTrend(nowElapsed, result.rssi)
 
         updateNotification(parsed.modelName, AirPodsParser.formatSummary(parsed))
 
@@ -311,6 +344,30 @@ class AirPodsMonitorService : Service() {
         }
 
         notifyUi()
+    }
+
+    private fun updateRssiTrend(nowElapsed: Long, rssi: Int) {
+        synchronized(rssiHistory) {
+            while (rssiHistory.isNotEmpty() && nowElapsed - rssiHistory.first().first > 15_000L) {
+                rssiHistory.removeFirst()
+            }
+            if (rssiHistory.size >= 8) rssiHistory.removeFirst()
+            rssiHistory.addLast(nowElapsed to rssi)
+
+            if (rssiHistory.size < 3) {
+                rssiTrend = "→ 采样中"
+                return
+            }
+            val split = rssiHistory.size / 2
+            val olderAvg = rssiHistory.take(split).map { it.second }.average()
+            val newerAvg = rssiHistory.drop(split).map { it.second }.average()
+            val diff = newerAvg - olderAvg
+            rssiTrend = when {
+                diff >= 3.0 -> "↑ 正在靠近"
+                diff <= -3.0 -> "↓ 正在远离"
+                else -> "→ 距离稳定"
+            }
+        }
     }
 
     private fun updateNotification(title: String, content: String) {

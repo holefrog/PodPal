@@ -92,6 +92,9 @@ object BatteryPopup {
         context: Context,
         battery: AirPodsParser.AirPodsBattery?,
         showDismissHint: Boolean,
+        activeFinderChannel: FinderTonePlayer.Channel? = null,
+        onLeftClick: (() -> Unit)? = null,
+        onRightClick: (() -> Unit)? = null,
         onCardClick: (() -> Unit)? = null
     ): View {
         val card = LinearLayout(context).apply {
@@ -118,7 +121,7 @@ object BatteryPopup {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dp(context, 14), 0, dp(context, if (showDismissHint) 10 else 2))
+            setPadding(0, dp(context, 12), 0, dp(context, 8))
         }
 
         val caseIcon = if (battery?.isLidOpen == true) R.drawable.ic_case_open else R.drawable.ic_case_closed
@@ -128,16 +131,51 @@ object BatteryPopup {
             null -> "充电盒"
         }
 
-        row.addView(buildColumn(context, R.drawable.ic_pod_left, "左耳", AirPodsParser.formatPercent(battery?.leftPercent)))
-        row.addView(buildColumn(context, R.drawable.ic_pod_right, "右耳", AirPodsParser.formatPercent(battery?.rightPercent)))
-        row.addView(buildColumn(context, caseIcon, caseLabel, AirPodsParser.formatPercent(battery?.casePercent)))
+        val leftLabel = if (activeFinderChannel == FinderTonePlayer.Channel.LEFT) "左耳 · 响铃中" else "左耳"
+        val rightLabel = if (activeFinderChannel == FinderTonePlayer.Channel.RIGHT) "右耳 · 响铃中" else "右耳"
+
+        row.addView(
+            buildColumn(
+                context = context,
+                iconRes = R.drawable.ic_pod_left,
+                label = leftLabel,
+                value = AirPodsParser.formatPercent(battery?.leftPercent),
+                highlighted = activeFinderChannel == FinderTonePlayer.Channel.LEFT,
+                onClick = onLeftClick
+            )
+        )
+        row.addView(
+            buildColumn(
+                context = context,
+                iconRes = R.drawable.ic_pod_right,
+                label = rightLabel,
+                value = AirPodsParser.formatPercent(battery?.rightPercent),
+                highlighted = activeFinderChannel == FinderTonePlayer.Channel.RIGHT,
+                onClick = onRightClick
+            )
+        )
+        row.addView(
+            buildColumn(
+                context = context,
+                iconRes = caseIcon,
+                label = caseLabel,
+                value = AirPodsParser.formatPercent(battery?.casePercent),
+                highlighted = false,
+                onClick = null
+            )
+        )
 
         card.addView(title)
         card.addView(row)
 
-        if (showDismissHint) {
+        val footerText = when {
+            showDismissHint -> "点击关闭 · 5 秒自动收起"
+            onLeftClick != null || onRightClick != null -> "点击左 / 右耳图标播放 10 秒寻物音（轻点两下耳机或再点图标静音）"
+            else -> null
+        }
+        if (footerText != null) {
             card.addView(TextView(context).apply {
-                text = "点击关闭 · 5 秒自动收起"
+                text = footerText
                 textSize = 11f
                 setTextColor(Color.parseColor("#9AA0A6"))
                 gravity = Gravity.CENTER
@@ -161,11 +199,32 @@ object BatteryPopup {
         }
     }
 
-    private fun buildColumn(context: Context, iconRes: Int, label: String, value: String): View {
+    private fun buildColumn(
+        context: Context,
+        iconRes: Int,
+        label: String,
+        value: String,
+        highlighted: Boolean,
+        onClick: (() -> Unit)?
+    ): View {
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
+            val vPad = dp(context, 8)
+            val hPad = dp(context, 4)
+            setPadding(hPad, vPad, hPad, vPad)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+
+            if (highlighted) {
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#551A73E8"))
+                    cornerRadius = dp(context, 12).toFloat()
+                }
+            }
+            if (onClick != null) {
+                isClickable = true
+                setOnClickListener { onClick() }
+            }
 
             addView(ImageView(context).apply {
                 setImageResource(iconRes)
@@ -184,7 +243,7 @@ object BatteryPopup {
             addView(TextView(context).apply {
                 text = label
                 textSize = 12f
-                setTextColor(Color.parseColor("#BDC1C6"))
+                setTextColor(Color.parseColor(if (highlighted) "#8AB4F8" else "#BDC1C6"))
                 gravity = Gravity.CENTER
             })
         }
