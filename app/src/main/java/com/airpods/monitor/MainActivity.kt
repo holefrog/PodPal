@@ -121,7 +121,7 @@ class MainActivity : Activity() {
         }
 
         val title = TextView(this).apply {
-            text = "AirPods 2 电量监听 ${appVersionLabel()}"
+            text = "PodPal ${appVersionLabel()}"
             textSize = 22f
             typeface = Typeface.DEFAULT_BOLD
         }
