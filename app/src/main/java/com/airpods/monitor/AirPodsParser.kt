@@ -6,7 +6,7 @@ package com.airpods.monitor
 object AirPodsParser {
 
     const val APPLE_MANUFACTURER_ID = 0x004C
-    const val RSSI_POPUP_THRESHOLD = -60
+    const val RSSI_POPUP_THRESHOLD = -68
     private const val MIN_PACKET_LENGTH = 27
 
     // 当前只收录已核实协议的型号，避免邻居的其他 Apple 设备广播误触发弹窗

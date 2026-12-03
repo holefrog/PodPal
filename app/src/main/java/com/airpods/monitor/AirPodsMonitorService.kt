@@ -18,6 +18,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 
 /**
@@ -27,8 +28,11 @@ class AirPodsMonitorService : Service() {
 
     companion object {
         private const val TAG = "AirPodsMonitorService"
-        private const val CHANNEL_ID = "airpods_battery_monitor_v2"
-        private const val LEGACY_CHANNEL_ID = "airpods_battery_monitor"
+        private const val CHANNEL_ID = "airpods_battery_monitor_v3"
+        private val LEGACY_CHANNEL_IDS = listOf(
+            "airpods_battery_monitor",
+            "airpods_battery_monitor_v2"
+        )
         private const val NOTIFICATION_ID = 1001
         private const val PREFS_NAME = "airpods_monitor_prefs"
         private const val KEY_SWAP_LEFT_RIGHT = "swap_left_right"
@@ -187,12 +191,14 @@ class AirPodsMonitorService : Service() {
 
     private fun ensureChannel() {
         val nm = getSystemService(NotificationManager::class.java) ?: return
-        // Android 渠道重要性创建后不可降/升，切到新渠道并清理旧渠道才能对覆盖安装生效
-        nm.deleteNotificationChannel(LEGACY_CHANNEL_ID)
+        for (oldId in LEGACY_CHANNEL_IDS) {
+            nm.deleteNotificationChannel(oldId)
+        }
+        // 使用 IMPORTANCE_HIGH + 无声无震动，避免被系统归入 Silent 静默区，同时保持常驻不打扰
         val channel = NotificationChannel(
             CHANNEL_ID,
             "AirPods 电量监听",
-            NotificationManager.IMPORTANCE_DEFAULT
+            NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = "后台被动监听 AirPods 开盖广播并常驻显示最近一次电量"
             setSound(null, null)
@@ -276,16 +282,32 @@ class AirPodsMonitorService : Service() {
         latestBattery = parsed
         latestRssi = result.rssi
         lastUpdatedAtMs = System.currentTimeMillis()
-        statusMessage = "已收到广播（RSSI ${result.rssi} dBm）"
 
         updateNotification(parsed.modelName, AirPodsParser.formatSummary(parsed))
 
-        if (!parsed.isLidOpen) {
-            wasLidOpen = false
-        } else if (!wasLidOpen && result.rssi >= AirPodsParser.RSSI_POPUP_THRESHOLD) {
-            // 仅在开盖边沿且近场阈值内触发弹窗，避免亮屏期间连续重弹
-            wasLidOpen = true
-            BatteryPopup.show(this, parsed)
+        statusMessage = when {
+            !parsed.isLidOpen -> {
+                wasLidOpen = false
+                "已收到广播（RSSI ${result.rssi} dBm · 合盖/耳外）"
+            }
+            !Settings.canDrawOverlays(this) -> {
+                "已收到广播（RSSI ${result.rssi} dBm · 未授悬浮窗权限）"
+            }
+            result.rssi < AirPodsParser.RSSI_POPUP_THRESHOLD -> {
+                "已收到广播（RSSI ${result.rssi} dBm < ${AirPodsParser.RSSI_POPUP_THRESHOLD}，未弹窗）"
+            }
+            wasLidOpen -> {
+                "已收到广播（RSSI ${result.rssi} dBm · 本次开盖已弹过）"
+            }
+            else -> {
+                // 仅在开盖边沿且近场阈值内触发弹窗，避免亮屏期间连续重弹
+                wasLidOpen = true
+                BatteryPopup.show(this, parsed) { err ->
+                    statusMessage = "已收到广播（RSSI ${result.rssi} dBm · $err）"
+                    notifyUi()
+                }
+                "已收到广播（RSSI ${result.rssi} dBm · 已触发弹窗）"
+            }
         }
 
         notifyUi()

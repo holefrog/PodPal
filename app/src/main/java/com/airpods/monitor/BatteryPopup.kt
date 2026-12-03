@@ -12,11 +12,13 @@ import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * 底部悬浮电量弹窗（基于 TYPE_APPLICATION_OVERLAY，5 秒后自动收起，点击立即关闭）。
+ * 底部悬浮电量弹窗（基于 TYPE_APPLICATION_OVERLAY，5 秒后自动收起，点击立即关闭），
+ * 并提供与主界面共用的双耳 + 充电盒（开/关）矢量图标电量卡片。
  */
 object BatteryPopup {
 
@@ -28,16 +30,40 @@ object BatteryPopup {
     private var currentWindowManager: WindowManager? = null
     private val dismissRunnable = Runnable { dismissOnMain() }
 
-    fun show(context: Context, battery: AirPodsParser.AirPodsBattery) {
-        if (!Settings.canDrawOverlays(context)) return
+    fun show(
+        context: Context,
+        battery: AirPodsParser.AirPodsBattery,
+        onError: ((String) -> Unit)? = null
+    ) {
+        if (!Settings.canDrawOverlays(context)) {
+            onError?.invoke("无悬浮窗权限")
+            return
+        }
 
         val appContext = context.applicationContext
         mainHandler.post {
             dismissOnMain()
 
             val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-                ?: return@post
-            val card = buildCardView(appContext, battery)
+            if (wm == null) {
+                onError?.invoke("无法获取 WindowManager")
+                return@post
+            }
+
+            val outer = LinearLayout(appContext).apply {
+                orientation = LinearLayout.VERTICAL
+                val side = dp(appContext, 16)
+                setPadding(side, 0, side, 0)
+                addView(
+                    createCardView(
+                        context = appContext,
+                        battery = battery,
+                        showDismissHint = true,
+                        onCardClick = { dismissOnMain() }
+                    )
+                )
+            }
+
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -50,14 +76,75 @@ object BatteryPopup {
             }
 
             try {
-                wm.addView(card, params)
-                currentView = card
+                wm.addView(outer, params)
+                currentView = outer
                 currentWindowManager = wm
                 mainHandler.postDelayed(dismissRunnable, AUTO_DISMISS_MS)
             } catch (e: Exception) {
-                Log.e(TAG, "显示悬浮窗失败: ${e.message}", e)
+                val msg = e.message ?: e.javaClass.simpleName
+                Log.e(TAG, "显示悬浮窗失败: $msg", e)
+                onError?.invoke("弹窗异常: $msg")
             }
         }
+    }
+
+    fun createCardView(
+        context: Context,
+        battery: AirPodsParser.AirPodsBattery?,
+        showDismissHint: Boolean,
+        onCardClick: (() -> Unit)? = null
+    ): View {
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = dp(context, 18)
+            setPadding(pad, pad, pad, pad)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#EB202124"))
+                cornerRadius = dp(context, 20).toFloat()
+            }
+            if (onCardClick != null) {
+                setOnClickListener { onCardClick() }
+            }
+        }
+
+        val title = TextView(context).apply {
+            text = battery?.modelName ?: "AirPods 2（等待广播）"
+            textSize = 17f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        }
+
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(context, 14), 0, dp(context, if (showDismissHint) 10 else 2))
+        }
+
+        val caseIcon = if (battery?.isLidOpen == true) R.drawable.ic_case_open else R.drawable.ic_case_closed
+        val caseLabel = when (battery?.isLidOpen) {
+            true -> "充电盒（开）"
+            false -> "充电盒（合）"
+            null -> "充电盒"
+        }
+
+        row.addView(buildColumn(context, R.drawable.ic_pod_left, "左耳", AirPodsParser.formatPercent(battery?.leftPercent)))
+        row.addView(buildColumn(context, R.drawable.ic_pod_right, "右耳", AirPodsParser.formatPercent(battery?.rightPercent)))
+        row.addView(buildColumn(context, caseIcon, caseLabel, AirPodsParser.formatPercent(battery?.casePercent)))
+
+        card.addView(title)
+        card.addView(row)
+
+        if (showDismissHint) {
+            card.addView(TextView(context).apply {
+                text = "点击关闭 · 5 秒自动收起"
+                textSize = 11f
+                setTextColor(Color.parseColor("#9AA0A6"))
+                gravity = Gravity.CENTER
+            })
+        }
+
+        return card
     }
 
     private fun dismissOnMain() {
@@ -74,65 +161,22 @@ object BatteryPopup {
         }
     }
 
-    private fun buildCardView(context: Context, battery: AirPodsParser.AirPodsBattery): View {
-        val outer = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            val side = dp(context, 16)
-            setPadding(side, 0, side, 0)
-        }
-
-        val card = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            val pad = dp(context, 18)
-            setPadding(pad, pad, pad, pad)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#EB202124"))
-                cornerRadius = dp(context, 20).toFloat()
-            }
-            setOnClickListener { dismissOnMain() }
-        }
-
-        val title = TextView(context).apply {
-            text = battery.modelName
-            textSize = 17f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-        }
-
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            val top = dp(context, 14)
-            setPadding(0, top, 0, dp(context, 10))
-        }
-        row.addView(buildColumn(context, "左耳", AirPodsParser.formatPercent(battery.leftPercent)))
-        row.addView(buildColumn(context, "右耳", AirPodsParser.formatPercent(battery.rightPercent)))
-        row.addView(buildColumn(context, "充电盒", AirPodsParser.formatPercent(battery.casePercent)))
-
-        val hint = TextView(context).apply {
-            text = "点击关闭 · 5 秒自动收起"
-            textSize = 11f
-            setTextColor(Color.parseColor("#9AA0A6"))
-            gravity = Gravity.CENTER
-        }
-
-        card.addView(title)
-        card.addView(row)
-        card.addView(hint)
-        outer.addView(card)
-        return outer
-    }
-
-    private fun buildColumn(context: Context, label: String, value: String): View {
+    private fun buildColumn(context: Context, iconRes: Int, label: String, value: String): View {
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
 
+            addView(ImageView(context).apply {
+                setImageResource(iconRes)
+                val size = dp(context, 38)
+                layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                    bottomMargin = dp(context, 6)
+                }
+            })
             addView(TextView(context).apply {
                 text = value
-                textSize = 22f
+                textSize = 21f
                 setTextColor(Color.WHITE)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER

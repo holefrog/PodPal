@@ -14,6 +14,7 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowInsets
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -24,7 +25,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 主界面：权限引导、前台监听启停、最新电量/原始 hex 核对、测试弹窗及左右互换开关。
+ * 主界面：权限引导、前台监听启停、双耳/充电盒电量图标卡片、原始 hex 核对及左右互换开关。
  */
 class MainActivity : Activity() {
 
@@ -33,7 +34,7 @@ class MainActivity : Activity() {
     }
 
     private lateinit var statusView: TextView
-    private lateinit var batteryView: TextView
+    private lateinit var cardContainer: FrameLayout
     private lateinit var rawHexView: TextView
     private lateinit var toggleButton: Button
     private lateinit var overlayButton: Button
@@ -88,26 +89,22 @@ class MainActivity : Activity() {
         }
 
         val title = TextView(this).apply {
-            text = "AirPods 2 电量监听"
+            text = "AirPods 2 电量监听 ${appVersionLabel()}"
             textSize = 22f
             typeface = Typeface.DEFAULT_BOLD
         }
 
         statusView = TextView(this).apply {
             textSize = 14f
-            setPadding(0, gap, 0, 0)
+            setPadding(0, gap, 0, gap)
         }
 
-        batteryView = TextView(this).apply {
-            textSize = 18f
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, gap, 0, 0)
-        }
+        cardContainer = FrameLayout(this)
 
         rawHexView = TextView(this).apply {
             textSize = 12f
             typeface = Typeface.MONOSPACE
-            setPadding(0, dp(8), 0, gap)
+            setPadding(0, gap, 0, gap)
         }
 
         toggleButton = Button(this).apply {
@@ -116,11 +113,6 @@ class MainActivity : Activity() {
 
         overlayButton = Button(this).apply {
             setOnClickListener { openOverlaySettings() }
-        }
-
-        val testPopupButton = Button(this).apply {
-            text = "测试弹窗"
-            setOnClickListener { triggerTestPopup() }
         }
 
         swapSwitch = Switch(this).apply {
@@ -134,18 +126,17 @@ class MainActivity : Activity() {
         }
 
         val hint = TextView(this).apply {
-            text = "提示：手机需同时开启蓝牙与系统定位总开关；开盖时距离手机 1 米内（RSSI ≥ -60 dBm）自动弹窗。"
+            text = "提示：手机需同时开启蓝牙与系统定位总开关；开盖时近场（RSSI ≥ ${AirPodsParser.RSSI_POPUP_THRESHOLD} dBm）自动弹窗。"
             textSize = 12f
             setPadding(0, dp(8), 0, 0)
         }
 
         root.addView(title)
         root.addView(statusView)
-        root.addView(batteryView)
+        root.addView(cardContainer, buttonParams(0))
         root.addView(rawHexView)
         root.addView(toggleButton, buttonParams(gap))
         root.addView(overlayButton, buttonParams(gap))
-        root.addView(testPopupButton, buttonParams(gap))
         root.addView(swapSwitch)
         root.addView(hint)
 
@@ -204,24 +195,6 @@ class MainActivity : Activity() {
         startActivity(intent)
     }
 
-    private fun triggerTestPopup() {
-        if (!Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "请先点「去开悬浮窗权限」允许在其他应用上层显示", Toast.LENGTH_LONG).show()
-            return
-        }
-        BatteryPopup.show(
-            this,
-            AirPodsParser.AirPodsBattery(
-                modelName = "AirPods 2（测试）",
-                leftPercent = 80,
-                rightPercent = 90,
-                casePercent = 60,
-                isLidOpen = true,
-                rawHex = ""
-            )
-        )
-    }
-
     private fun renderState() {
         val running = AirPodsMonitorService.isRunning
         val overlayGranted = Settings.canDrawOverlays(this)
@@ -235,18 +208,16 @@ class MainActivity : Activity() {
         val stateLine = if (running) "服务状态：${AirPodsMonitorService.statusMessage}" else "服务状态：未运行"
         val rssiText = rssi?.let { "${it} dBm" } ?: "--"
         val timeText = updatedAt?.let { timeFormat.format(Date(it)) } ?: "--"
-        val lidText = when (battery?.isLidOpen) {
-            true -> "开盖"
-            false -> "合盖"
-            null -> "--"
-        }
-        statusView.text = "$stateLine\n悬浮窗权限：${if (overlayGranted) "已允许" else "未允许"} · 盒盖：$lidText · RSSI：$rssiText · 更新：$timeText"
+        statusView.text = "$stateLine\n悬浮窗权限：${if (overlayGranted) "已允许" else "未允许"} · RSSI：$rssiText · 更新：$timeText"
 
-        batteryView.text = if (battery != null) {
-            "${battery.modelName}：${AirPodsParser.formatSummary(battery)}"
-        } else {
-            "最新电量：暂无数据（打开盒盖靠近手机）"
-        }
+        cardContainer.removeAllViews()
+        cardContainer.addView(
+            BatteryPopup.createCardView(
+                context = this,
+                battery = battery,
+                showDismissHint = false
+            )
+        )
 
         rawHexView.text = "原始报文（27 字节）：\n${battery?.rawHex ?: "--"}"
     }
@@ -266,6 +237,16 @@ class MainActivity : Activity() {
 
     private fun hasRequiredPermissions(): Boolean =
         requiredPermissions().all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+
+    private fun appVersionLabel(): String {
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(packageName, 0)
+        }
+        return "v${info.versionName ?: "?"}"
+    }
 
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
