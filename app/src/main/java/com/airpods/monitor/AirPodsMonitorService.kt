@@ -42,6 +42,10 @@ class AirPodsMonitorService : Service() {
             private set
 
         @Volatile
+        var isScanning: Boolean = false
+            private set
+
+        @Volatile
         var latestBattery: AirPodsParser.AirPodsBattery? = null
             private set
 
@@ -68,7 +72,13 @@ class AirPodsMonitorService : Service() {
         private var activeInstance: AirPodsMonitorService? = null
 
         @Volatile
-        private var highRateRequested: Boolean = false
+        private var activityBoost: Boolean = false
+
+        @Volatile
+        private var tileBoost: Boolean = false
+
+        private val highRateRequested: Boolean
+            get() = activityBoost || tileBoost
 
         private val rssiHistory = ArrayDeque<Pair<Long, Int>>()
         private var stateListener: (() -> Unit)? = null
@@ -82,8 +92,13 @@ class AirPodsMonitorService : Service() {
         }
 
         fun setForegroundRadarBoost(enabled: Boolean) {
-            highRateRequested = enabled
-            mainHandler.post { activeInstance?.applyScanMode(enabled) }
+            activityBoost = enabled
+            mainHandler.post { activeInstance?.applyScanMode(highRateRequested) }
+        }
+
+        fun setTileRadarBoost(enabled: Boolean) {
+            tileBoost = enabled
+            mainHandler.post { activeInstance?.applyScanMode(highRateRequested) }
         }
 
         fun isSwapEnabled(context: Context): Boolean =
@@ -100,8 +115,10 @@ class AirPodsMonitorService : Service() {
             val reparsed = AirPodsParser.parse(raw, swapLeftRight = enabled) ?: return
             latestBattery = reparsed
             if (isRunning) {
-                val nm = context.getSystemService(NotificationManager::class.java)
-                nm?.notify(
+                activeInstance?.updateNotification(
+                    title = formatMonitorTitle(reparsed),
+                    content = AirPodsParser.formatSummary(reparsed)
+                ) ?: context.getSystemService(NotificationManager::class.java)?.notify(
                     MONITOR_NOTIFICATION_ID,
                     buildMonitorNotification(
                         context = context,
@@ -171,6 +188,8 @@ class AirPodsMonitorService : Service() {
     private var scanningHighRate = false
     private var wasLidOpen = false
     private var lastPacketElapsedMs = 0L
+    private var lastNotifyTitle: String? = null
+    private var lastNotifyContent: String? = null
     private var pendingAlertBattery: AirPodsParser.AirPodsBattery? = null
     private val pendingAlertRunnable = Runnable { flushPendingAlert() }
 
@@ -187,6 +206,8 @@ class AirPodsMonitorService : Service() {
 
         override fun onScanFailed(errorCode: Int) {
             scanning = false
+            isScanning = false
+            scanningHighRate = false
             statusMessage = "BLE 扫描失败（错误码 $errorCode）"
             Log.e(TAG, statusMessage)
             updateNotification("AirPods 监听异常", statusMessage)
@@ -208,6 +229,9 @@ class AirPodsMonitorService : Service() {
             ?: "正在等待开盖广播..."
         val initialTitle = latestBattery?.let { formatMonitorTitle(it) } ?: "AirPods 监听中"
 
+        lastNotifyTitle = initialTitle
+        lastNotifyContent = initialText
+
         try {
             startForeground(
                 MONITOR_NOTIFICATION_ID,
@@ -218,6 +242,8 @@ class AirPodsMonitorService : Service() {
             statusMessage = "启动前台服务失败：缺少蓝牙或通知权限（${e.message}）"
             Log.e(TAG, statusMessage, e)
             isRunning = false
+            isScanning = false
+            PodTileService.requestRefresh(this)
             notifyUi()
             stopSelf()
             return START_NOT_STICKY
@@ -235,6 +261,9 @@ class AirPodsMonitorService : Service() {
         cancelPendingAlert()
         stopBleScan()
         isRunning = false
+        isScanning = false
+        lastNotifyTitle = null
+        lastNotifyContent = null
         statusMessage = "已停止"
         PodTileService.requestRefresh(this)
         notifyUi()
@@ -265,9 +294,11 @@ class AirPodsMonitorService : Service() {
     }
 
     private fun applyScanMode(highRate: Boolean) {
-        if (!isRunning || scanningHighRate == highRate) return
+        if (!isRunning || (scanning && scanningHighRate == highRate)) return
         stopBleScan()
         startBleScan()
+        PodTileService.requestRefresh(this)
+        notifyUi()
     }
 
     private fun startBleScan() {
@@ -276,6 +307,8 @@ class AirPodsMonitorService : Service() {
         val btManager = getSystemService(BluetoothManager::class.java)
         val adapter = btManager?.adapter
         if (adapter == null || !adapter.isEnabled) {
+            isScanning = false
+            scanningHighRate = false
             statusMessage = "蓝牙未开启，请先打开系统蓝牙"
             updateNotification("AirPods 监听暂停", statusMessage)
             return
@@ -283,6 +316,8 @@ class AirPodsMonitorService : Service() {
 
         val leScanner = adapter.bluetoothLeScanner
         if (leScanner == null) {
+            isScanning = false
+            scanningHighRate = false
             statusMessage = "无法获取 BLE 扫描器（请检查蓝牙状态）"
             updateNotification("AirPods 监听异常", statusMessage)
             return
@@ -304,15 +339,21 @@ class AirPodsMonitorService : Service() {
         }
         val settings = ScanSettings.Builder()
             .setScanMode(scanMode)
+            .setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
+            .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
+            .setReportDelay(0L)
             .build()
 
         try {
             leScanner.startScan(listOf(filter), settings, scanCallback)
             scanner = leScanner
             scanning = true
+            isScanning = true
             scanningHighRate = highRate
             statusMessage = "监听中（等待开盖广播）"
         } catch (e: SecurityException) {
+            isScanning = false
+            scanningHighRate = false
             statusMessage = "BLE 扫描缺少权限（${e.message}）"
             Log.e(TAG, statusMessage, e)
             updateNotification("AirPods 监听受限", statusMessage)
@@ -320,6 +361,8 @@ class AirPodsMonitorService : Service() {
     }
 
     private fun stopBleScan() {
+        scanningHighRate = false
+        isScanning = false
         if (!scanning) return
         val activeScanner = scanner
         scanning = false
@@ -457,6 +500,10 @@ class AirPodsMonitorService : Service() {
     }
 
     private fun updateNotification(title: String, content: String) {
+        // 内容无变化时不重复调用 notify，避免高频重复广播触发系统通知限流并拖慢合盖更新
+        if (title == lastNotifyTitle && content == lastNotifyContent) return
+        lastNotifyTitle = title
+        lastNotifyContent = content
         val nm = getSystemService(NotificationManager::class.java) ?: return
         nm.notify(MONITOR_NOTIFICATION_ID, buildMonitorNotification(this, title, content))
     }

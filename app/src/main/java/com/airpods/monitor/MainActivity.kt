@@ -246,6 +246,7 @@ class MainActivity : Activity() {
         val btEnabled = getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
         if (!btEnabled) {
             Toast.makeText(this, "系统蓝牙未开启，请先打开蓝牙", Toast.LENGTH_SHORT).show()
+            return
         }
         startMonitorService()
     }
@@ -270,7 +271,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("播放${channel.label}寻物音")
             .setMessage(
-                "即将把蓝牙媒体音量临时调至最大，连续播放 10 秒变调脉冲音（结束后自动恢复原音量）。\n\n" +
+                "即将把蓝牙媒体音量临时调至最大，连续播放 10 秒变调脉冲音（手动/超时停止自动恢复原音量；若靠放回盒内断连停止，下次佩戴前请先核对媒体音量）。\n\n" +
                     "请确认耳机未戴在耳朵上！"
             )
             .setPositiveButton("确定发声") { _, _ ->
@@ -372,7 +373,6 @@ class MainActivity : Activity() {
     private fun requiredPermissions(): List<String> {
         val perms = mutableListOf(
             Manifest.permission.BLUETOOTH_SCAN,
-            Manifest.permission.BLUETOOTH_CONNECT,
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION
         )

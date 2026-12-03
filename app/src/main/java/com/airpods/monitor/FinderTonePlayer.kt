@@ -149,7 +149,10 @@ object FinderTonePlayer {
 
         if (restoreVol) {
             savedVolume?.let { prev ->
-                am?.setStreamVolume(AudioManager.STREAM_MUSIC, prev, 0)
+                // 仅在蓝牙耳机仍在线时写回原音量，避免放回盒内断连后误改手机外放媒体音量
+                if (hasConnectedBluetoothAudio(appContext)) {
+                    am?.setStreamVolume(AudioManager.STREAM_MUSIC, prev, 0)
+                }
             }
             savedVolume = null
         }
