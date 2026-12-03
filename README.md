@@ -1,4 +1,4 @@
-# AirPodsMonitor — AirPods 2 Android 电量监听应用
+# PodPal — AirPods 2 Android 电量监听应用
 
 > 个人自用 Android 原生应用（开盖有声横幅通知显示电量 + 下拉快捷磁贴 + 耳外单耳寻物音 + RSSI 近场雷达）。
 
@@ -28,7 +28,7 @@
 ## 目录结构
 
 ```text
-AirPodsMonitor/
+PodPal/
 ├── README.md                                        # 本文件：项目定位、能力边界与文档导航
 ├── .gitignore                                       # Gradle/Android 缓存、签名与敏感配置排除规则
 ├── build.gradle.kts                                 # 顶层 Gradle 插件版本定义

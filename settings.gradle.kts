@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "AirPodsMonitor"
+rootProject.name = "PodPal"
 include(":app")
