@@ -53,7 +53,8 @@ object AirPodsParser {
         val caseBattery = nibbleToPercent(caseNibble)
 
         val lidByte = data[8].toInt() and 0xFF
-        val isLidOpen = lidByte in 0x30..0x37
+        // 实测 AirPods 2：bit3 为 0 表示开盖（如 0x01），为 1 表示合盖（如 0x08/0x09）；且需带盒电量以排除仅耳机在耳外广播
+        val isLidOpen = (lidByte and 0x08) == 0 && caseBattery != null
 
         val rawHex = buildString(MIN_PACKET_LENGTH * 3) {
             for (i in 0 until MIN_PACKET_LENGTH) {

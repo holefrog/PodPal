@@ -35,7 +35,6 @@ class MainActivity : Activity() {
     private lateinit var statusView: TextView
     private lateinit var batteryView: TextView
     private lateinit var rawHexView: TextView
-    private lateinit var traceView: TextView
     private lateinit var toggleButton: Button
     private lateinit var overlayButton: Button
     private lateinit var swapSwitch: Switch
@@ -108,13 +107,7 @@ class MainActivity : Activity() {
         rawHexView = TextView(this).apply {
             textSize = 12f
             typeface = Typeface.MONOSPACE
-            setPadding(0, dp(8), 0, dp(8))
-        }
-
-        traceView = TextView(this).apply {
-            textSize = 12f
-            typeface = Typeface.MONOSPACE
-            setPadding(0, 0, 0, gap)
+            setPadding(0, dp(8), 0, gap)
         }
 
         toggleButton = Button(this).apply {
@@ -150,7 +143,6 @@ class MainActivity : Activity() {
         root.addView(statusView)
         root.addView(batteryView)
         root.addView(rawHexView)
-        root.addView(traceView)
         root.addView(toggleButton, buttonParams(gap))
         root.addView(overlayButton, buttonParams(gap))
         root.addView(testPopupButton, buttonParams(gap))
@@ -257,7 +249,6 @@ class MainActivity : Activity() {
         }
 
         rawHexView.text = "原始报文（27 字节）：\n${battery?.rawHex ?: "--"}"
-        traceView.text = "字节变化记录（开/合盖抓包用）：\n${AirPodsMonitorService.recentByteTrace}"
     }
 
     private fun requiredPermissions(): List<String> {
